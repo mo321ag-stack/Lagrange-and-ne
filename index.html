@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interpolation Solver — Lagrange & Newton</title>
+<script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['$$','$$']]},options:{skipHtmlTags:['script','noscript','style','textarea','pre']}};</script>
+<script async src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js"></script>
+<style>
+:root{--bg:#f3f6fb;--card:#fff;--ink:#1b2437;--mut:#5d6985;--pri:#2457d6;--ok:#0f8a5f;--bad:#c62828;--bd:#dbe3f0}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:linear-gradient(135deg,#17306e,#2457d6);color:#fff;padding:22px 16px;text-align:center}
+header h1{margin:0;font-size:1.5rem}header p{margin:4px 0 0;opacity:.85;font-size:.95rem}
+main{max-width:1000px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(20,40,90,.06)}
+.card h2{margin:0 0 10px;font-size:1.1rem;color:var(--pri)}
+.card h3{margin:14px 0 6px;font-size:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+label{font-size:.85rem;color:var(--mut);display:block;margin-bottom:3px}
+input,select{width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;font-size:1rem;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:2px solid #9db6f5}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--bd);padding:6px 8px;text-align:center}
+th{background:#eef3fc}
+.scroll{overflow-x:auto;max-width:100%}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{padding:9px 14px;border:0;border-radius:8px;background:var(--pri);color:#fff;font-size:.95rem;cursor:pointer}
+button.sec{background:#e6ecf8;color:var(--ink)}button.del{background:#fde8e8;color:var(--bad);padding:6px 10px}
+.final{background:#e8f7f0;border:2px solid var(--ok);border-radius:10px;padding:10px 14px;margin:10px 0;font-size:1.05rem}
+.final b{color:var(--ok)}
+.warn{background:#fff6e0;border:1px solid #f0c36a;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:.92rem}
+.err{background:#fde8e8;border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.step{border-left:4px solid #b9c9ee;padding:2px 0 2px 12px;margin:10px 0;overflow-x:auto}
+.hint{font-size:.82rem;color:var(--mut);margin-top:4px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+mjx-container{overflow-x:auto;overflow-y:hidden;max-width:100%}
+@media print{header,#inputs,.btns,.noprint{display:none!important}body{background:#fff}.card{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><h1>Numerical Interpolation Solver</h1><p>Lagrange &amp; Newton Divided Difference — full step-by-step solutions</p></header>
+<main>
+<section class="card" id="inputs">
+<h2>1. Input</h2>
+<div class="scroll"><table><thead><tr><th>#</th><th>x<sub>i</sub></th><th>f(x<sub>i</sub>)</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="btns"><button class="sec" onclick="addRow()">+ Add row</button></div>
+<div class="grid" style="margin-top:12px">
+<div><label>Target x</label><input id="tx" type="number" step="any"></div>
+<div><label>Method</label><select id="method"><option value="both">Both</option><option value="lagrange">Lagrange</option><option value="newton">Newton</option></select></div>
+<div><label>Original function f(x) (optional)</label><input id="fun" placeholder="e.g. ln(x), sin(x), x^2+1"></div>
+</div>
+<div class="grid" style="margin-top:10px">
+<div><label>(n+1)-th derivative f<sup>(n+1)</sup>(x) (optional)</label><input id="dfun" placeholder="e.g. -6/x^4"></div>
+<div><label>Interval a</label><input id="ia" type="number" step="any"></div>
+<div><label>Interval b</label><input id="ib" type="number" step="any"></div>
+</div>
+<p class="hint">Functions accept: + − * / ^ ( ), ln, log (natural), sin, cos, tan, exp, sqrt, abs, pi, e. With n+1 data points the polynomial has degree n, so the derivative needed is of order n+1 (4 points → f⁽⁴⁾).</p>
+<div class="btns">
+<button onclick="calc()">Calculate</button>
+<button class="sec" onclick="loadExample()">Load example</button>
+<button class="sec" onclick="resetAll()">Reset</button>
+<button class="sec" onclick="window.print()">Print / Save PDF</button>
+<button class="sec" onclick="exportTxt()">Export .txt</button>
+</div>
+<p class="hint">Results update automatically as you type.</p>
+</section>
+<div id="msg"></div>
+<div id="out"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const F=(v,d=8)=>Number.isFinite(v)?(Math.abs(v)<5e-13?0:v).toFixed(d):'NaN';
+const R=v=>String(+(+v).toPrecision(12));
+const P=v=>v<0?'('+F(v)+')':F(v);
+const Pr=v=>v<0?'('+R(v)+')':R(v);
+const fact=n=>n<2?1:n*fact(n-1);
+const T=String.raw;
+function addRow(x='',y=''){
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td class="idx"></td><td><input type="number" step="any" class="rx" value="${x}"></td><td><input type="number" step="any" class="ry" value="${y}"></td><td><button class="del" title="Remove">✕</button></td>`;
+  tr.querySelector('.del').onclick=()=>{tr.remove();renum();calc();};
+  tr.addEventListener('input',()=>calc());
+  $('rows').appendChild(tr);renum();
+}
+function renum(){[...$('rows').children].forEach((tr,i)=>tr.querySelector('.idx').textContent='x'.concat(i).replace(/x(\d+)/,(m,d)=>'i='+d));}
+function loadExample(){
+  $('rows').innerHTML='';
+  [[1,0],[2,0.69315],[3,1.09861],[4,1.38629]].forEach(r=>addRow(r[0],r[1]));
+  $('tx').value=2.5;$('fun').value='ln(x)';$('dfun').value='-6/x^4';$('ia').value=1;$('ib').value=4;$('method').value='both';calc();
+}
+function resetAll(){
+  $('rows').innerHTML='';addRow();addRow();
+  ['tx','fun','dfun','ia','ib'].forEach(i=>$(i).value='');
+  $('method').value='both';$('out').innerHTML='';$('msg').innerHTML='';
+}
+function compile(expr){
+  let s=expr.replace(/\^/g,'**').replace(/\bln\b/g,'log').replace(/\bpi\b/gi,'PI').replace(/\be\b/g,'E');
+  if(!/^[0-9a-zA-Z_+\-*/().,\s]*$/.test(s))throw new Error('Invalid characters in expression: '+expr);
+  const f=new Function('x','with(Math){return ('+s+');}');
+  const v=f(1.5);if(typeof v!=='number')throw new Error('Expression did not return a number: '+expr);
+  return f;
+}
+/* polynomial helpers: coefficient arrays, index = power of x */
+const pmul=(a,b)=>{const r=Array(a.length+b.length-1).fill(0);a.forEach((u,i)=>b.forEach((v,j)=>r[i+j]+=u*v));return r;};
+const padd=(a,b)=>{const r=Array(Math.max(a.length,b.length)).fill(0);a.forEach((u,i)=>r[i]+=u);b.forEach((u,i)=>r[i]+=u);return r;};
+const psc=(a,k)=>a.map(u=>u*k);
+function ptex(c){
+  let s='',first=true;
+  for(let k=c.length-1;k>=0;k--){
+    const v=c[k];if(Math.abs(v)<5e-13&&c.length>1)continue;
+    const a=F(Math.abs(v));const xp=k===0?'':k===1?'x':'x^{'+k+'}';
+    s+=(v<0?(first?'-':' - '):(first?'':' + '))+a+(xp?' '+xp:'');first=false;
+  }
+  return s||'0';
+}
+const peval=(c,x)=>c.reduceRight((a,b)=>a*x+b,0);
+const lin=v=>v<0?'x+'+R(-v):v===0?'x':'x-'+R(v);
+const linNum=(t,v)=>'('+R(t)+(v<0?'+'+R(-v):'-'+R(v))+')';
+
+function readData(){
+  const xs=[],ys=[],errs=[];
+  [...$('rows').children].forEach((tr,i)=>{
+    const a=tr.querySelector('.rx').value.trim(),b=tr.querySelector('.ry').value.trim();
+    if(a===''&&b==='')return;
+    if(a===''||b===''||!isFinite(+a)||!isFinite(+b)){errs.push('Row '+i+' has a missing or invalid value.');return;}
+    xs.push(+a);ys.push(+b);
+  });
+  if(xs.length<2)errs.push('Enter at least 2 complete data points.');
+  const seen=new Set();xs.forEach(x=>{if(seen.has(x))errs.push('Duplicate x value: '+x+' (x values must be distinct).');seen.add(x);});
+  const ts=$('tx').value.trim();
+  if(ts===''||!isFinite(+ts))errs.push('Enter a valid target x.');
+  return {xs,ys,t:+ts,errs};
+}
+
+function lagrange(xs,ys,t){
+  const n=xs.length;let h='';let total=0,poly=[0];const parts=[];
+  h+=`<p>General formula:</p><p>$$P_n(x)=\\sum_{i=0}^{n} f(x_i)L_i(x),\\qquad L_i(x)=\\prod_{j\\neq i}\\frac{x-x_j}{x_i-x_j}$$</p><p>Here \\(n=${n-1}\\) (${n} points), target \\(x=${R(t)}\\).</p>`;
+  for(let i=0;i<n;i++){
+    const js=[...Array(n).keys()].filter(j=>j!==i);
+    const numS=js.map(j=>'('+lin(xs[j])+')').join(''),denS=js.map(j=>'('+R(xs[i])+(xs[j]<0?'+'+R(-xs[j]):'-'+R(xs[j]))+')').join('');
+    const numT=js.map(j=>linNum(t,xs[j])).join(''),denV=js.reduce((a,j)=>a*(xs[i]-xs[j]),1);
+    let np=[1];js.forEach(j=>np=pmul(np,[-xs[j],1]));const Lc=psc(np,1/denV);
+    const Lt=js.reduce((a,j)=>a*(t-xs[j])/(xs[i]-xs[j]),1);
+    const term=ys[i]*Lt;total+=term;poly=padd(poly,psc(Lc,ys[i]));parts.push(term);
+    h+=`<div class="step"><b>Basis L<sub>${i}</sub></b>
+    <p>$$L_{${i}}(x)=${T`\frac{${numS}}{${denS}}`}$$</p>
+    <p>Denominator \\(=${js.map(j=>'('+R(xs[i])+'-'+Pr(xs[j])+')').join('')}=${F(denV)}\\)</p>
+    <p>Expanded: \\(L_{${i}}(x)=${ptex(Lc)}\\)</p>
+    <p>At \\(x=${R(t)}\\): $$L_{${i}}(${R(t)})=${T`\frac{${numT}}{${F(denV)}}`}=${F(Lt)}$$</p>
+    <p>Term: \\(f(x_{${i}})L_{${i}}=${Pr(ys[i])}\\times${P(Lt)}=${F(term)}\\)</p></div>`;
+  }
+  h+=`<h3>Substitution into P(x)</h3><p>$$P(${R(t)})=${parts.map(p=>P(p)).join('+').replace(/\+\(-/g,'-(').replace(/\(-([0-9.]+)\)/g,'$1').replace(/-([0-9.]+)/g,'-$1')}$$</p>`;
+  h+=`<h3>Final interpolation polynomial</h3><p>$$P(x)=${ptex(poly)}$$</p><p>Check by evaluating the expanded polynomial: \\(P(${R(t)})=${F(peval(poly,t),10)}\\)</p>`;
+  h+=`<div class="final">Lagrange result: <b>P(${R(t)}) = ${F(total,10)}</b></div>`;
+  return {h,value:total,poly};
+}
+
+function newton(xs,ys,t){
+  const n=xs.length;const dd=[ys.slice()];
+  for(let k=1;k<n;k++){dd[k]=[];for(let i=0;i<n-k;i++)dd[k][i]=(dd[k-1][i+1]-dd[k-1][i])/(xs[i+k]-xs[i]);}
+  let h=`<p>General formula:</p><p>$$P_n(x)=f[x_0]+f[x_0,x_1](x-x_0)+f[x_0,x_1,x_2](x-x_0)(x-x_1)+\\dots$$</p>
+  <p>Each divided difference: $$f[x_i,\\dots,x_{i+k}]=\\frac{f[x_{i+1},\\dots,x_{i+k}]-f[x_i,\\dots,x_{i+k-1}]}{x_{i+k}-x_i}$$</p>`;
+  h+=`<h3>Divided difference table</h3><div class="scroll"><table><thead><tr><th>x<sub>i</sub></th><th>f[x<sub>i</sub>]</th>`;
+  for(let k=1;k<n;k++)h+=`<th>${k}${k===1?'st':k===2?'nd':k===3?'rd':'th'} order</th>`;
+  h+='</tr></thead><tbody>';
+  for(let i=0;i<n;i++){h+=`<tr><td>${R(xs[i])}</td>`;for(let k=0;k<n;k++)h+=`<td>${i<=n-1-k?(i===0?'<b style="color:#2457d6">'+F(dd[k][i])+'</b>':F(dd[k][i])):''}</td>`;h+='</tr>';}
+  h+='</tbody></table></div><p class="hint">Blue values (top diagonal) are the Newton coefficients.</p><h3>How each value is calculated</h3>';
+  for(let k=1;k<n;k++)for(let i=0;i<n-k;i++){
+    const lab=`f[${xs.slice(i,i+k+1).map(R).join(',')}]`;
+    h+=`<div class="step">\\(${lab}=${T`\frac{${P(dd[k-1][i+1])}-${P(dd[k-1][i])}}{${Pr(xs[i+k])}-${Pr(xs[i])}}`}=${F(dd[k][i])}\\)</div>`;
+  }
+  const c=dd.map(r=>r[0]);
+  h+='<h3>Coefficients</h3><p>'+c.map((v,k)=>`\\(c_{${k}}=${F(v)}\\)`).join(', ')+'</p>';
+  let sym=`P(x)=${F(c[0])}`,basis=[1],poly=[c[0]],bt=[],tval=[],prod=1,run=c[0],steps=[];
+  for(let k=1;k<n;k++){
+    basis=pmul(basis,[-xs[k-1],1]);poly=padd(poly,psc(basis,c[k]));
+    sym+=(c[k]<0?' - ':' + ')+F(Math.abs(c[k]))+bt.concat(['(x'+(xs[k-1]<0?'+'+R(-xs[k-1]):'-'+R(xs[k-1]))+')']).join('');
+    bt.push('(x'+(xs[k-1]<0?'+'+R(-xs[k-1]):'-'+R(xs[k-1]))+')');
+  }
+  h+=`<h3>Newton polynomial</h3><p>$$${sym.replace('P(x)=','P(x)=').replace(/\+ -/g,'- ')}$$</p>`;
+  h+=`<h3>Substitution at x = ${R(t)}</h3>`;
+  let val=c[0];h+=`<div class="step">\\(f[x_0]=${F(c[0])}\\)</div>`;
+  prod=1;
+  for(let k=1;k<n;k++){
+    prod*=(t-xs[k-1]);const term=c[k]*prod;val+=term;
+    h+=`<div class="step">Term ${k}: \\(${F(c[k])}\\times${Array.from({length:k},(_,m)=>linNum(t,xs[m])).join('')}=${F(c[k])}\\times${F(prod)}=${F(term)}\\) &nbsp; (running sum \\(=${F(val)}\\))</div>`;
+  }
+  h+=`<h3>Expanded polynomial</h3><p>$$P(x)=${ptex(poly)}$$</p>`;
+  h+=`<div class="final">Newton result: <b>P(${R(t)}) = ${F(val,10)}</b></div>`;
+  return {h,value:val,poly};
+}
+
+function calc(){
+  const msg=$('msg'),out=$('out');msg.innerHTML='';
+  const d=readData();
+  if(d.errs.length){out.innerHTML='';msg.innerHTML='<div class="err"><b>Please fix:</b><br>'+d.errs.join('<br>')+'</div>';return;}
+  const {xs,ys,t}=d,n=xs.length,m=$('method').value;
+  let html='',L=null,N=null;
+  const outside=t<Math.min(...xs)||t>Math.max(...xs);
+  try{
+    html+=`<section class="card"><h2>Data</h2><div class="scroll"><table><tr><th>i</th>${xs.map((_,i)=>`<td>${i}</td>`).join('')}</tr><tr><th>x<sub>i</sub></th>${xs.map(v=>`<td>${R(v)}</td>`).join('')}</tr><tr><th>f(x<sub>i</sub>)</th>${ys.map(v=>`<td>${R(v)}</td>`).join('')}</tr></table></div>
+    <p>Target: \\(x=${R(t)}\\); polynomial degree \\(\\le ${n-1}\\).</p>${outside?'<div class="warn">The target lies outside the data range — this is extrapolation and may be inaccurate.</div>':''}</section>`;
+    if(m!=='newton'){L=lagrange(xs,ys,t);html+=`<section class="card"><h2>2. Lagrange Interpolation</h2>${L.h}</section>`;}
+    if(m!=='lagrange'){N=newton(xs,ys,t);html+=`<section class="card"><h2>3. Newton Divided Difference</h2>${N.h}</section>`;}
+    /* errors */
+    const vals=[];if(L)vals.push(['Lagrange',L.value]);if(N)vals.push(['Newton',N.value]);
+    let ex='<section class="card"><h2>4. Error Analysis &amp; Comparison</h2>';
+    let actual=null;const fs=$('fun').value.trim();
+    if(fs){const f=compile(fs);actual=f(t);if(!Number.isFinite(actual))throw new Error('f(x) is undefined at the target x.');
+      ex+=`<h3>A. Actual value</h3><p>$$f(${R(t)})=${F(actual,10)}$$</p>`;}
+    ex+='<div class="scroll"><table><tr><th>Method</th><th>Interpolated value</th>'+(actual!==null?'<th>Absolute error</th><th>Relative error (%)</th>':'')+'</tr>';
+    vals.forEach(([nm,v])=>{ex+=`<tr><td>${nm}</td><td>${F(v,10)}</td>`+(actual!==null?`<td>${F(Math.abs(actual-v),10)}</td><td>${actual===0?'undefined':F(Math.abs(actual-v)/Math.abs(actual)*100,8)}</td>`:'')+'</tr>';});
+    ex+='</table></div>';
+    if(actual!==null)ex+=`<p>$$E=|f(${R(t)})-P(${R(t)})|,\\qquad \\text{Rel. error}=\\frac{E}{|f(${R(t)})|}\\times100\\%$$</p>`;
+    else ex+='<div class="warn">Enter the original function f(x) to compute actual and relative errors.</div>';
+    if(L&&N){const df=Math.abs(L.value-N.value);ex+=`<h3>Method comparison</h3><div class="final">|P<sub>Lagrange</sub> − P<sub>Newton</sub>| = <b>${df.toExponential(3)}</b> — ${df<1e-9?'the two methods agree to numerical precision (they build the same unique polynomial).':'difference larger than expected; check inputs.'}</div>`;}
+    /* theoretical bound */
+    const ds=$('dfun').value.trim(),a=+$('ia').value,b=+$('ib').value;
+    if(ds&&$('ia').value!==''&&$('ib').value!==''&&a<b){
+      const df=compile(ds);let M=0,at=a;const S=20000;
+      for(let i=0;i<=S;i++){const x=a+(b-a)*i/S,v=Math.abs(df(x));if(Number.isFinite(v)&&v>M){M=v;at=x;}}
+      let pr=1;xs.forEach(x=>pr*=(t-x));
+      const bound=M/fact(n)*Math.abs(pr);
+      ex+=`<h3>B. Maximum theoretical error (remainder formula)</h3>
+      <p>$$R_n(x)=\\frac{f^{(n+1)}(\\xi)}{(n+1)!}\\prod_{i=0}^{n}(x-x_i),\\quad \\xi\\in[${R(a)},${R(b)}]$$</p>
+      <div class="step"><p>Here \\(n+1=${n}\\). Maximum of \\(|f^{(${n})}(x)|\\) on \\([${R(a)},${R(b)}]\\) (found by dense sampling): \\(M=${F(M)}\\) at \\(x\\approx${F(at,4)}\\).</p>
+      <p>\\(\\prod(x-x_i)=${xs.map(x=>linNum(t,x)).join('')}=${F(pr)}\\)</p>
+      <p>$$|R_n(${R(t)})|\\le\\frac{${F(M)}}{${n}!}\\times|${F(pr)}|=\\frac{${F(M)}}{${fact(n)}}\\times${F(Math.abs(pr))}=${F(bound,10)}$$</p></div>
+      <div class="final">Maximum theoretical error bound: <b>${F(bound,10)}</b></div>`;
+      if(actual!==null){const ea=Math.max(...vals.map(v=>Math.abs(actual-v[1])));
+        ex+=`<div class="warn"><b>Actual vs bound:</b> the <i>actual</i> error (${F(ea,10)}) is the true difference between f and P at this x. The <i>theoretical</i> bound (${F(bound,10)}) is a guaranteed upper limit computed without knowing f(x). ${ea<=bound+1e-9?'The actual error is within the bound, as expected.':'The actual error exceeds the bound — this can happen if table values are rounded or the derivative input doesn\'t match f.'}</div>`;}
+    }else ex+='<div class="warn">Enter the (n+1)-th derivative and an interval [a, b] to compute the theoretical error bound.</div>';
+    ex+='</section>';html+=ex;
+  }catch(e){msg.innerHTML='<div class="err">'+e.message+'</div>';}
+  out.innerHTML=html;
+  if(window.MathJax&&MathJax.typesetPromise)MathJax.typesetPromise([out]).catch(()=>{});
+}
+function exportTxt(){
+  const txt=$('out').innerText;if(!txt.trim()){alert('Nothing to export yet.');return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download='interpolation-solution.txt';a.click();
+}
+['tx','method','fun','dfun','ia','ib'].forEach(i=>$(i).addEventListener('input',calc));
+window.addEventListener('load',()=>{loadExample();});
+</script>
+</body>
+</html>
